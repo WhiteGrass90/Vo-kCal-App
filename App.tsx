@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { FoodItem, DailyGoal, ViewState } from './types';
 import Dashboard from './components/Dashboard';
 import Analytics from './components/Analytics';
@@ -80,7 +80,7 @@ const App: React.FC = () => {
 
         {/* Floating Voice Logger (Positioned over content) */}
         {view === ViewState.DASHBOARD && (
-           <div className="fixed bottom-24 left-0 right-0 flex justify-center z-40 pointer-events-none">
+           <div className="fixed bottom-24 left-0 flex justify-center w-full max-w-lg mx-auto right-0 z-40 pointer-events-none">
               <div className="pointer-events-auto">
                  <VoiceLogger onLogSuccess={handleLogSuccess} />
               </div>
