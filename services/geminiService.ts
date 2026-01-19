@@ -2,12 +2,15 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { FoodItem } from "../types";
 
 const parseFoodLog = async (transcript: string): Promise<Omit<FoodItem, 'id' | 'timestamp' | 'mealType'>[]> => {
-  if (!process.env.API_KEY) {
-    console.error("API Key is missing");
-    throw new Error("API Key is missing");
+  // Access the key injected by Vite
+  const apiKey = process.env.API_KEY;
+
+  if (!apiKey) {
+    console.error("API Key is missing in process.env");
+    throw new Error("API Key is missing. Please check your .env file and ensure API_KEY is set.");
   }
 
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey });
 
   try {
     const response = await ai.models.generateContent({
@@ -52,7 +55,7 @@ const parseFoodLog = async (transcript: string): Promise<Omit<FoodItem, 'id' | '
 
   } catch (error) {
     console.error("Gemini Parsing Error:", error);
-    return [];
+    throw error; // Re-throw so the UI can catch it
   }
 };
 
