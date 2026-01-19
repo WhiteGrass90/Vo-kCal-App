@@ -22,7 +22,9 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
   
   // Refs for logic that doesn't need to trigger re-renders
   const recognitionRef = useRef<any>(null);
+  const transcriptRef = useRef<string>(''); // Store latest transcript without re-render dependency issues
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasErrorRef = useRef<boolean>(false); // Track if error occurred to prevent auto-submit
   const SILENCE_DURATION = 1500; // 1.5 seconds
 
   // Checklist State
@@ -38,7 +40,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     const Recognition = SpeechRecognition || webkitSpeechRecognition;
 
     if (!Recognition) {
-      alert("Voice recognition is not supported in this browser.");
+      alert("Voice recognition is not supported in this browser. Please use Chrome, Edge, or Safari.");
       return null;
     }
 
@@ -47,14 +49,21 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     recognition.interimResults = true;
     
     // Handlers
-    recognition.onstart = () => setIsListening(true);
+    recognition.onstart = () => {
+      setIsListening(true);
+      hasErrorRef.current = false;
+      transcriptRef.current = '';
+    };
     
     recognition.onresult = (event: any) => {
       let interimTranscript = '';
       for (let i = event.resultIndex; i < event.results.length; ++i) {
         interimTranscript += event.results[i][0].transcript;
       }
+      
+      // Update state for UI and ref for logic
       setTranscript(interimTranscript);
+      transcriptRef.current = interimTranscript;
 
       // Reset Silence Timer
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
@@ -67,10 +76,17 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
 
     recognition.onerror = (event: any) => {
       console.error("Speech Recognition Error", event.error);
+      hasErrorRef.current = true;
+      
       if (event.error === 'not-allowed') {
-          alert("Please allow microphone access to log meals.");
+          alert("Microphone access denied. Please allow microphone permissions in your browser settings.");
           setIsListening(false);
           setIsOpen(false);
+      } else if (event.error === 'network') {
+          alert("Network error. Please check your internet connection.");
+          setIsListening(false);
+      } else if (event.error === 'no-speech') {
+          // Just ignore, user didn't say anything
       }
     };
 
@@ -78,17 +94,11 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
       setIsListening(false);
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       
-      // Auto-process if we have text
-      // Use setTimeout to allow state updates to settle
-      setTimeout(() => {
-          setTranscript(prev => {
-              if (prev && prev.trim().length > 1) {
-                  // Only process if we aren't already showing confirmation/processing
-                  handleProcess(prev);
-              } 
-              return prev;
-          });
-      }, 200);
+      // Auto-process if we have text and no error occurred
+      const finalTranscript = transcriptRef.current;
+      if (!hasErrorRef.current && finalTranscript && finalTranscript.trim().length > 1) {
+          handleProcess(finalTranscript);
+      }
     };
 
     recognitionRef.current = recognition;
@@ -108,6 +118,8 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     setIsEditing(false);
     setPendingItems([]);
     setTranscript('');
+    transcriptRef.current = '';
+    hasErrorRef.current = false;
     
     const recognition = getRecognition();
     if (recognition) {
@@ -131,6 +143,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
   const handleProcess = async (textToProcess: string) => {
     // Prevent double processing
     if (!textToProcess.trim()) return;
+    if (isProcessing) return; // Simple lock
     
     setIsProcessing(true);
     try {
@@ -139,13 +152,16 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
         setPendingItems(items);
         setShowConfirmation(true);
       } else {
-        // Failed to parse or empty
-        // Maybe show error or keep listening? 
-        // For now, let's keep the transcript up but stop loading
+        // If empty response, maybe didn't understand
+        alert("Couldn't identify any food items. Please try speaking clearly again.");
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      alert("Could not process meal. Please try again.");
+      if (e.message && e.message.includes("API Key")) {
+        alert("API Key is missing or invalid. Please check your app configuration.");
+      } else {
+        alert("Could not process meal. Please try again.");
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -157,6 +173,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     setShowConfirmation(false);
     setPendingItems([]);
     setTranscript('');
+    transcriptRef.current = '';
   };
 
   const handleUpdateItem = (index: number, field: string, value: string | number) => {
