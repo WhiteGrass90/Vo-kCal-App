@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { geminiService } from '../services/geminiService';
+import { offlineService } from '../services/offlineService';
 import { FoodItem } from '../types';
 
 interface VoiceLoggerProps {
@@ -147,21 +147,17 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     
     setIsProcessing(true);
     try {
-      const items = await geminiService.parseFoodLog(textToProcess);
+      // Use Offline Service instead of Gemini
+      const items = await offlineService.parseFoodLog(textToProcess);
       if (items && items.length > 0) {
         setPendingItems(items);
         setShowConfirmation(true);
       } else {
-        // If empty response, maybe didn't understand
-        alert("Couldn't identify any food items. Please try speaking clearly again.");
+        alert("Couldn't identify food. Try '2 Roti and Dal'");
       }
     } catch (e: any) {
       console.error(e);
-      if (e.message && e.message.includes("API Key")) {
-        alert("API Key is missing or invalid. Please check your app configuration.");
-      } else {
-        alert("Could not process meal. Please try again.");
-      }
+      alert("Could not process meal. Please try again.");
     } finally {
       setIsProcessing(false);
     }
@@ -273,7 +269,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
                             onClick={handleConfirm}
                             className="flex-[2] py-4 rounded-2xl bg-stone-900 text-white font-bold shadow-xl shadow-stone-900/20"
                          >
-                            Done
+                            Log It
                          </button>
                       </div>
                    </div>
@@ -308,13 +304,13 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
 
                       {/* Status Text */}
                       <p className="text-stone-400 text-sm font-bold uppercase tracking-widest mb-4">
-                         {isProcessing ? 'Processing...' : isListening ? 'Listening...' : 'Ready'}
+                         {isProcessing ? 'Thinking Offline...' : isListening ? 'Listening...' : 'Ready'}
                       </p>
 
                       {/* Transcript with Large Hindi Font Support */}
                       <div className="w-full text-center mb-8 min-h-[5rem]">
                          <p className="text-3xl font-medium text-stone-900 leading-relaxed break-words">
-                            {transcript || <span className="text-stone-300">Tap to start...</span>}
+                            {transcript || <span className="text-stone-300">"2 Roti and Dal"</span>}
                          </p>
                       </div>
 
