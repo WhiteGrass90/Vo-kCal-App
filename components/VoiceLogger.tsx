@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { offlineService } from '../services/offlineService';
+import { nutritionService } from '../services/nutritionService';
 import { FoodItem } from '../types';
 
 interface VoiceLoggerProps {
@@ -147,13 +147,14 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     
     setIsProcessing(true);
     try {
-      // Use Offline Service instead of Gemini
-      const items = await offlineService.parseFoodLog(textToProcess);
+      // Use API-first Nutrition Service
+      const items = await nutritionService.parseFoodLog(textToProcess);
+      
       if (items && items.length > 0) {
         setPendingItems(items);
         setShowConfirmation(true);
       } else {
-        alert("Couldn't identify food. Try '2 Roti and Dal'");
+        alert("Couldn't identify food. Try speaking clearly, e.g., '2 eggs and toast'");
       }
     } catch (e: any) {
       console.error(e);
@@ -304,13 +305,13 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
 
                       {/* Status Text */}
                       <p className="text-stone-400 text-sm font-bold uppercase tracking-widest mb-4">
-                         {isProcessing ? 'Thinking Offline...' : isListening ? 'Listening...' : 'Ready'}
+                         {isProcessing ? 'Checking Nutrition Data...' : isListening ? 'Listening...' : 'Ready'}
                       </p>
 
                       {/* Transcript with Large Hindi Font Support */}
                       <div className="w-full text-center mb-8 min-h-[5rem]">
                          <p className="text-3xl font-medium text-stone-900 leading-relaxed break-words">
-                            {transcript || <span className="text-stone-300">"2 Roti and Dal"</span>}
+                            {transcript || <span className="text-stone-300">"2 eggs and toast"</span>}
                          </p>
                       </div>
 
