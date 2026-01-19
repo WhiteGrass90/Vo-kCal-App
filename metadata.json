@@ -1,0 +1,7 @@
+{
+  "name": "VoCal - Voice Calorie Tracker",
+  "description": "Effortless, voice-first nutrition tracking powered by AI. Log meals in seconds, understand habits, and improve health.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
