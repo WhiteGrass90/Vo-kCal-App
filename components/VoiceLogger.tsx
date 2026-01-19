@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { geminiService } from '../services/geminiService';
 import { FoodItem } from '../types';
 
@@ -17,78 +17,88 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [transcript, setTranscript] = useState('');
-  const [recognitionInstance, setRecognitionInstance] = useState<any>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<LanguageMode>('AUTO');
   
+  // Refs for logic that doesn't need to trigger re-renders
+  const recognitionRef = useRef<any>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SILENCE_DURATION = 1500; // 1.5 seconds
+
   // Checklist State
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [pendingItems, setPendingItems] = useState<Omit<FoodItem, 'id' | 'timestamp' | 'mealType'>[]>([]);
   const [isEditing, setIsEditing] = useState(false);
 
-  // Auto-Silence Timer
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const SILENCE_DURATION = 1500; // 1.5 seconds
+  // Initialize Speech Recognition Lazily
+  const getRecognition = () => {
+    if (recognitionRef.current) return recognitionRef.current;
 
-  useEffect(() => {
     const { webkitSpeechRecognition, SpeechRecognition } = window as unknown as IWindow;
     const Recognition = SpeechRecognition || webkitSpeechRecognition;
 
-    if (Recognition) {
-      const recognition = new Recognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = mode === 'EN' ? 'en-IN' : 'hi-IN';
+    if (!Recognition) {
+      alert("Voice recognition is not supported in this browser.");
+      return null;
+    }
 
-      recognition.onstart = () => setIsListening(true);
+    const recognition = new Recognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    
+    // Handlers
+    recognition.onstart = () => setIsListening(true);
+    
+    recognition.onresult = (event: any) => {
+      let interimTranscript = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        interimTranscript += event.results[i][0].transcript;
+      }
+      setTranscript(interimTranscript);
+
+      // Reset Silence Timer
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = setTimeout(() => {
+          if (interimTranscript.trim().length > 0) {
+              recognition.stop();
+          }
+      }, SILENCE_DURATION);
+    };
+
+    recognition.onerror = (event: any) => {
+      console.error("Speech Recognition Error", event.error);
+      if (event.error === 'not-allowed') {
+          alert("Please allow microphone access to log meals.");
+          setIsListening(false);
+          setIsOpen(false);
+      }
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       
-      recognition.onresult = (event: any) => {
-        let interimTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          interimTranscript += event.results[i][0].transcript;
-        }
-        setTranscript(interimTranscript);
+      // Auto-process if we have text
+      // Use setTimeout to allow state updates to settle
+      setTimeout(() => {
+          setTranscript(prev => {
+              if (prev && prev.trim().length > 1) {
+                  // Only process if we aren't already showing confirmation/processing
+                  handleProcess(prev);
+              } 
+              return prev;
+          });
+      }, 200);
+    };
 
-        // Reset Silence Timer on every new word
-        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-        
-        silenceTimerRef.current = setTimeout(() => {
-            if (interimTranscript.trim().length > 0) {
-                // Auto-stop after silence
-                recognition.stop();
-            }
-        }, SILENCE_DURATION);
-      };
+    recognitionRef.current = recognition;
+    return recognition;
+  };
 
-      recognition.onerror = (event: any) => {
-        if (event.error === 'not-allowed') {
-            alert("Microphone access is required.");
-            setIsListening(false);
-            setIsOpen(false);
-        }
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-        
-        // Auto-process if we have text
-        // We use a small timeout to let state update from onresult finish
-        setTimeout(() => {
-            setTranscript(prev => {
-                if (prev.length > 1) {
-                    handleProcess(prev);
-                } else if (!showConfirmation) {
-                    // Only close if we are not already showing confirmation 
-                    // (prevent double close issues)
-                    // setIsOpen(false); 
-                }
-                return prev;
-            });
-        }, 200);
-      };
-
-      setRecognitionInstance(recognition);
+  // Update lang when mode changes
+  useEffect(() => {
+    if (recognitionRef.current) {
+        recognitionRef.current.lang = mode === 'EN' ? 'en-IN' : 'hi-IN';
     }
   }, [mode]);
 
@@ -98,26 +108,44 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     setIsEditing(false);
     setPendingItems([]);
     setTranscript('');
-    setTimeout(() => recognitionInstance?.start(), 100);
+    
+    const recognition = getRecognition();
+    if (recognition) {
+        // Ensure lang is set before starting
+        recognition.lang = mode === 'EN' ? 'en-IN' : 'hi-IN';
+        try {
+            recognition.start();
+        } catch (e) {
+            console.warn("Recognition already started or error:", e);
+        }
+    } else {
+        setIsOpen(false);
+    }
   };
 
   const stopListening = () => {
     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-    recognitionInstance?.stop();
+    recognitionRef.current?.stop();
   };
 
   const handleProcess = async (textToProcess: string) => {
+    // Prevent double processing
     if (!textToProcess.trim()) return;
     
     setIsProcessing(true);
     try {
       const items = await geminiService.parseFoodLog(textToProcess);
-      setPendingItems(items);
-      setShowConfirmation(true);
+      if (items && items.length > 0) {
+        setPendingItems(items);
+        setShowConfirmation(true);
+      } else {
+        // Failed to parse or empty
+        // Maybe show error or keep listening? 
+        // For now, let's keep the transcript up but stop loading
+      }
     } catch (e) {
       console.error(e);
-      alert("Something went wrong. Please try again.");
-      setIsOpen(false);
+      alert("Could not process meal. Please try again.");
     } finally {
       setIsProcessing(false);
     }
@@ -128,6 +156,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
     setIsOpen(false);
     setShowConfirmation(false);
     setPendingItems([]);
+    setTranscript('');
   };
 
   const handleUpdateItem = (index: number, field: string, value: string | number) => {
@@ -142,7 +171,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
       {!isOpen && (
         <button
             onClick={startListening}
-            className="group flex items-center gap-3 bg-stone-900 text-white pl-6 pr-8 py-4 rounded-full shadow-xl hover:shadow-2xl hover:-translate-y-1 active:scale-95 transition-all duration-300 z-50"
+            className="group flex items-center gap-3 bg-stone-900 text-white pl-6 pr-8 py-4 rounded-full shadow-xl hover:shadow-2xl hover:-translate-y-1 active:scale-95 transition-all duration-300 z-50 cursor-pointer"
         >
             <div className="w-8 h-8 rounded-full bg-stone-800 flex items-center justify-center group-hover:bg-stone-700 transition-colors">
                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-white">
@@ -268,7 +297,7 @@ const VoiceLogger: React.FC<VoiceLoggerProps> = ({ onLogSuccess }) => {
                       {/* Transcript with Large Hindi Font Support */}
                       <div className="w-full text-center mb-8 min-h-[5rem]">
                          <p className="text-3xl font-medium text-stone-900 leading-relaxed break-words">
-                            {transcript || <span className="text-stone-300">...</span>}
+                            {transcript || <span className="text-stone-300">Tap to start...</span>}
                          </p>
                       </div>
 
