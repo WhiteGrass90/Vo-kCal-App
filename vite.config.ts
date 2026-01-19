@@ -4,14 +4,15 @@ import react from '@vitejs/plugin-react'
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // Load env file based on `mode` in the current working directory.
-  // Fix: Cast process to any to avoid type error with cwd() if types are missing
+  // We use (process as any).cwd() to avoid potential type issues in some environments
   const env = loadEnv(mode, (process as any).cwd(), '');
+  
   return {
     plugins: [react()],
     define: {
       // Polyfill process.env.API_KEY for the Gemini Service
-      // This string replacement happens at build time
-      'process.env.API_KEY': JSON.stringify(env.API_KEY)
+      // Ensure we default to empty string if undefined to prevent JSON.stringify(undefined) issues
+      'process.env.API_KEY': JSON.stringify(env.API_KEY || '')
     }
   }
 })
