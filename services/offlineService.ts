@@ -1,5 +1,5 @@
 import { FoodItem } from "../types";
-import { FOOD_DATABASE, GENERIC_FOOD, DBFoodItem } from "../data/foodDatabase";
+import { FOOD_DATABASE, DBFoodItem } from "../data/foodDatabase";
 
 const numberMap: { [key: string]: number } = {
   "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, 
@@ -7,21 +7,17 @@ const numberMap: { [key: string]: number } = {
 };
 
 const parseQuantity = (text: string): number => {
-  // Look for leading numbers "2 roti" or "two roti"
   const match = text.match(/^(\d+|\w+)/);
   if (match) {
     const word = match[1].toLowerCase();
     if (!isNaN(parseInt(word))) return parseInt(word);
     if (numberMap[word]) return numberMap[word];
   }
-  return 1; // Default to 1 if no quantity found
+  return 1;
 };
 
 const findFoodInDB = (phrase: string): DBFoodItem | null => {
   const lowerPhrase = phrase.toLowerCase();
-  
-  // 1. Exact/Partial keyword match
-  // Sort DB by length of keywords to match specific items first (e.g. "aloo paratha" before "paratha")
   for (const item of FOOD_DATABASE) {
     for (const keyword of item.keywords) {
       if (lowerPhrase.includes(keyword)) {
@@ -32,14 +28,34 @@ const findFoodInDB = (phrase: string): DBFoodItem | null => {
   return null;
 };
 
-export const parseFoodLogOffline = async (transcript: string): Promise<Omit<FoodItem, 'id' | 'timestamp' | 'mealType'>[]> => {
-  // Simulate network delay for realistic feel
-  await new Promise(resolve => setTimeout(resolve, 800));
-
-  // 1. Normalize and Split Transcript
-  // Split by common separators: "and", ",", "with", "plus"
-  const parts = transcript.toLowerCase().split(/,| and | with | plus | \. /);
+// Heuristic to guess calories if not in DB
+const guessNutrients = (name: string) => {
+  const n = name.toLowerCase();
   
+  // High Calorie Keywords
+  if (n.includes('burger') || n.includes('pizza') || n.includes('biryani') || n.includes('pasta') || n.includes('cake') || n.includes('fried') || n.includes('sweet') || n.includes('dessert') || n.includes('chocolate')) {
+    return { calories: 400, protein: 10, carbs: 50, fat: 18, emoji: '🍔' };
+  }
+  
+  // Medium Calorie / Meals
+  if (n.includes('curry') || n.includes('sandwich') || n.includes('rice') || n.includes('roti') || n.includes('bread') || n.includes('chicken') || n.includes('paneer') || n.includes('egg') || n.includes('fish')) {
+    return { calories: 250, protein: 15, carbs: 20, fat: 10, emoji: '🥘' };
+  }
+
+  // Low Calorie / Snacks / Fruits / Veg
+  if (n.includes('salad') || n.includes('soup') || n.includes('fruit') || n.includes('veg') || n.includes('tea') || n.includes('coffee') || n.includes('apple') || n.includes('banana')) {
+    return { calories: 100, protein: 2, carbs: 15, fat: 2, emoji: '🥗' };
+  }
+
+  // Default Generic
+  return { calories: 150, protein: 5, carbs: 20, fat: 5, emoji: '🍽️' };
+};
+
+export const parseFoodLogOffline = async (transcript: string): Promise<Omit<FoodItem, 'id' | 'timestamp' | 'mealType'>[]> => {
+  // Simulate processing time
+  await new Promise(resolve => setTimeout(resolve, 500));
+
+  const parts = transcript.toLowerCase().split(/,| and | with | plus | \. /);
   const results: Omit<FoodItem, 'id' | 'timestamp' | 'mealType'>[] = [];
 
   for (const part of parts) {
@@ -60,20 +76,20 @@ export const parseFoodLogOffline = async (transcript: string): Promise<Omit<Food
         emoji: dbItem.emoji
       });
     } else {
-      // Fallback for unknown items
-      // Try to capitalize the first word for the name
+      // Fallback: Guess based on name
       const estimatedName = cleanPart.replace(/^\d+\s*/, '').trim(); 
       const finalName = estimatedName.charAt(0).toUpperCase() + estimatedName.slice(1);
       
-      if (finalName.length > 2) {
+      if (finalName.length > 1) {
+          const guess = guessNutrients(finalName);
           results.push({
             name: finalName,
             quantity: "Est. serving",
-            calories: GENERIC_FOOD.calories,
-            protein: GENERIC_FOOD.protein,
-            carbs: GENERIC_FOOD.carbs,
-            fat: GENERIC_FOOD.fat,
-            emoji: "❓"
+            calories: guess.calories * qty,
+            protein: guess.protein * qty,
+            carbs: guess.carbs * qty,
+            fat: guess.fat * qty,
+            emoji: guess.emoji
           });
       }
     }
